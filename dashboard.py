@@ -5,7 +5,7 @@ import numpy as np
 import dash
 from dash import dcc, html, Input, Output, State
 import plotly.graph_objects as go
-from sensitive_data import SIGNALS, COLUMNS, MAPPING
+from config import SIGNALS, COLUMNS, MAPPING, ILLNESS_COLS
 
 
 CONFIG_FILE = "athlete_parameters.json"
@@ -46,8 +46,17 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
 
-    signals = SIGNALS
+    illness_cols = ILLNESS_COLS
 
+    cols_to_check = [c for c in df.columns if c not in illness_cols]
+    df = df.dropna(subset=cols_to_check).reset_index(drop=True)
+
+    df[illness_cols] = df[illness_cols].fillna(0)
+
+    # Scale illness
+    df[illness_cols] = df[illness_cols] / 5
+
+    signals = SIGNALS
     riders = sorted(df["rider_name"].unique())
 
     app = dash.Dash(__name__)
@@ -122,18 +131,16 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         ]
     )
 
-    # LOAD CONFIG WHEN RIDER CHANGES
+    # LOAD CONFIG
     @app.callback(
         Output("rider-config-store", "data"), Input("rider-dropdown", "value")
     )
     def load_config(rider):
-
         if rider is None:
             return None
-
         return load_last_rider_config(rider)
 
-    # APPLY CONFIG TO SIGNALS AND THRESHOLD
+    # APPLY CONFIG
     @app.callback(
         Output("signal-dropdown", "value"),
         Output("risk-threshold-slider", "value"),
@@ -141,16 +148,12 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         prevent_initial_call=True,
     )
     def apply_config(config):
-
         if config is None:
             return [], default_risk_threshold
 
-        signals_selected = list(config["signals"].keys())
-        threshold = config["risk_threshold"]
+        return list(config["signals"].keys()), config["risk_threshold"]
 
-        return signals_selected, threshold
-
-    # CREATE WEIGHT SLIDERS
+    # WEIGHT SLIDERS
     @app.callback(
         Output("weight-sliders-container", "children"),
         Input("signal-dropdown", "value"),
@@ -163,7 +166,6 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         for sig in selected_signals:
 
             weight = 50
-
             if config and sig in config["signals"]:
                 weight = config["signals"][sig]
 
@@ -204,6 +206,7 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         rider_df = df[df["rider_name"] == rider].copy()
         rider_df = rider_df.sort_values("date")
 
+        # TRAIN / RACE MARKERS
         train_days = rider_df[rider_df["trainRaceToday"] == 1]
 
         fig.add_trace(
@@ -216,13 +219,41 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
             )
         )
 
+        # ILLNESS LINE + MARKERS (ALWAYS SHOWN)
+        rider_df["avg_illness"] = rider_df[illness_cols].mean(axis=1)
+
+        fig.add_trace(
+            go.Scatter(
+                x=rider_df["date"],
+                y=rider_df["avg_illness"],
+                mode="lines",
+                name="Avg Illness Severity",
+                line=dict(color="purple", width=3),
+                line_shape="spline",
+            )
+        )
+
+        illness_days = rider_df[rider_df["avg_illness"] > 0]
+
+        fig.add_trace(
+            go.Scatter(
+                x=illness_days["date"],
+                y=illness_days["avg_illness"],
+                mode="markers",
+                marker=dict(symbol="circle", size=9, color="orange"),
+                name="Illness Present",
+            )
+        )
+
+        # IF NO SIGNALS SELECTED
         if len(selected_signals) == 0:
+            fig.update_layout(title=rider, hovermode="x unified")
             return fig
 
+        # RISK LOGIC
         weight_dict = {w["index"]: val / 100 for w, val in zip(weight_ids, weights)}
 
         for sig in selected_signals:
-
             baseline = rider_df[sig].rolling(window=window, min_periods=10).mean()
             std = rider_df[sig].rolling(window=window, min_periods=10).std()
 
@@ -232,7 +263,6 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         total_weight = 0
 
         for sig in selected_signals:
-
             w = weight_dict.get(sig, 0)
             weighted_sum += rider_df[f"{sig}_dev"].abs() * w
             total_weight += w
@@ -241,7 +271,6 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         rider_df["high_risk"] = rider_df["daily_risk"] > risk_threshold
 
         for sig in selected_signals:
-
             fig.add_trace(
                 go.Scatter(
                     x=rider_df["date"],
@@ -282,12 +311,14 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         )
 
         fig.update_layout(
-            title=rider, hovermode="x unified", yaxis_title="Deviation / Risk Score"
+            title=rider,
+            hovermode="x unified",
+            yaxis_title="Deviation / Risk Score",
         )
 
         return fig
 
-    # SUMMARY TEXT
+    # SUMMARY
     @app.callback(
         Output("parameter-summary", "children"),
         Input("rider-dropdown", "value"),
@@ -307,7 +338,7 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
 
         return text
 
-    # SAVE CONFIG
+    # SAVE
     @app.callback(
         Output("save-confirmation", "children"),
         Input("save-button", "n_clicks"),
@@ -343,9 +374,6 @@ if __name__ == "__main__":
     df = df[columns]
 
     mapping = MAPPING
-
     df["trainRaceToday"] = df["trainRaceToday"].map(mapping).fillna(0).astype(int)
-
-    df = df.dropna().reset_index(drop=True)
 
     interactive_rider_dashboard_normalized(df)
