@@ -12,6 +12,9 @@ This interactive dashboard transforms physiological and subjective athlete data 
 - **Athlete Selection**  
   Automatically loads the latest configuration per athlete.
 
+- **Date Range Selection**  
+  Select the date range of interest to plot.
+
 - **Custom Signal Selection**  
   Choose physiological and subjective metrics for analysis.
 
@@ -20,6 +23,9 @@ This interactive dashboard transforms physiological and subjective athlete data 
 
 - **Signal Weighting**  
   Adjust the influence of each signal (0–100) on the risk score.
+
+- **Signal Deviation Direction**  
+  Assign physiological meaning to selected signals by selecting the direction by which they influence the risk score.
 
 - **Dynamic Risk Threshold**  
   Define what constitutes a “high risk” day.
@@ -40,7 +46,7 @@ This interactive dashboard transforms physiological and subjective athlete data 
 
 ### Dashboard Overview
 ![Dashboard Overview](images/dashboard.png)  
-*Main interface showing athlete selection, signal controls, and risk visualization. Red markers indicate high-risk days. Blue triangles mark training/race days interrupted due to illness.*
+*Main interface showing athlete selection, signal controls, and risk visualization. Red markers indicate high-risk days. Blue triangles mark training/race days interrupted due to illness. Orange markers indicate days with reported illness symptoms*
 
 ## Create conda environment
 
@@ -54,4 +60,4 @@ cd to the root folder and run the following commands:
 Activate the environment and run the following command:
 - `python dashboard.py`
 - go to the url `http://127.0.0.1:8050/` on your browser
-**Note: the dataset (merged_data.csv) associated with this project is not provided for privacy reasons, only the codebase is available**
+**Note: the dataset (merged_data.csv) and athlete parameters associated with this project are not provided for privacy reasons, only the codebase is available**

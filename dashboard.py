@@ -3,12 +3,17 @@ import json
 import pandas as pd
 import numpy as np
 import dash
-from dash import dcc, html, Input, Output, State
+from dash import dcc, html, Input, Output, State, MATCH
 import plotly.graph_objects as go
-from config import SIGNALS, COLUMNS, MAPPING, ILLNESS_COLS
-
-
-CONFIG_FILE = "athlete_parameters.json"
+from config import (
+    SIGNALS,
+    COLUMNS,
+    MAPPING,
+    ILLNESS_COLS,
+    CONFIG_FILE,
+    WINDOW,
+    DEFAULT_RISK_THRESHOLD,
+)
 
 
 def load_last_rider_config(rider):
@@ -41,7 +46,9 @@ def save_config(new_config):
         json.dump(configs, f, indent=2)
 
 
-def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold=2.0):
+def interactive_rider_dashboard_normalized(
+    df, window=WINDOW, default_risk_threshold=DEFAULT_RISK_THRESHOLD
+):
 
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
@@ -78,6 +85,27 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
                                 clearable=False,
                             ),
                             html.Br(),
+                            # DATE RANGE SELECTOR CONTAINER
+                            html.Div(
+                                [
+                                    html.Label("Select Date Range"),
+                                    dcc.DatePickerRange(
+                                        id="date-picker-range",
+                                        display_format="YYYY-MM-DD",
+                                        style={"width": "100%", "marginBottom": "5px"},
+                                    ),
+                                    html.Button(
+                                        "Reset Dates",
+                                        id="reset-dates-button",
+                                        n_clicks=0,
+                                    ),
+                                ],
+                                id="date-range-container",
+                                style={
+                                    "display": "none"
+                                },  # Hidden until rider is selected
+                            ),
+                            html.Br(),
                             html.Label("Select Signals"),
                             dcc.Dropdown(
                                 id="signal-dropdown",
@@ -112,15 +140,39 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
                                     "fontSize": "16px",
                                 },
                             ),
-                            html.Button(
-                                "Save Parameters",
-                                id="save-button",
-                                n_clicks=0,
-                                style={"marginTop": "10px", "float": "right"},
+                            # CONFIG LABEL & SAVE BUTTON CONTAINER
+                            html.Div(
+                                [
+                                    html.Label(
+                                        "Config Label: ",
+                                        style={
+                                            "marginRight": "10px",
+                                            "fontWeight": "bold",
+                                        },
+                                    ),
+                                    dcc.Input(
+                                        id="config-label-input",
+                                        type="text",
+                                        placeholder="Type config label",
+                                        style={"marginRight": "10px", "width": "200px"},
+                                    ),
+                                    html.Button(
+                                        "Save Parameters",
+                                        id="save-button",
+                                        n_clicks=0,
+                                        disabled=True,
+                                    ),
+                                ],
+                                style={
+                                    "marginTop": "20px",
+                                    "display": "flex",
+                                    "justifyContent": "flex-end",
+                                    "alignItems": "center",
+                                },
                             ),
                             html.Div(
                                 id="save-confirmation",
-                                style={"marginTop": "40px", "textAlign": "right"},
+                                style={"marginTop": "20px", "textAlign": "right"},
                             ),
                         ],
                         style={"width": "67%", "padding": "20px"},
@@ -140,6 +192,38 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
             return None
         return load_last_rider_config(rider)
 
+    # RESET SAVE UI
+    @app.callback(
+        Output("config-label-input", "value"),
+        Output("save-confirmation", "children", allow_duplicate=True),
+        Output("save-button", "disabled"),
+        Input("rider-dropdown", "value"),
+        prevent_initial_call=True,
+    )
+    def reset_save_ui(rider):
+        if not rider:
+            return "", "", True
+        return rider, "", False
+
+    # DATE RANGE MANAGER
+    @app.callback(
+        Output("date-picker-range", "start_date"),
+        Output("date-picker-range", "end_date"),
+        Output("date-range-container", "style"),
+        Input("rider-dropdown", "value"),
+        Input("reset-dates-button", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def update_dates(rider, reset_clicks):
+        if not rider:
+            return None, None, {"display": "none"}
+
+        rider_df = df[df["rider_name"] == rider]
+        min_date = rider_df["date"].min().strftime("%Y-%m-%d")
+        max_date = rider_df["date"].max().strftime("%Y-%m-%d")
+
+        return min_date, max_date, {"display": "block"}
+
     # APPLY CONFIG
     @app.callback(
         Output("signal-dropdown", "value"),
@@ -153,7 +237,7 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
 
         return list(config["signals"].keys()), config["risk_threshold"]
 
-    # WEIGHT SLIDERS
+    # WEIGHT SLIDERS & DIRECTION BUTTONS
     @app.callback(
         Output("weight-sliders-container", "children"),
         Input("signal-dropdown", "value"),
@@ -162,30 +246,115 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
     def update_weight_sliders(selected_signals, config):
 
         sliders = []
+        active_style = {
+            "backgroundColor": "#a8d5e2",
+            "fontWeight": "bold",
+            "marginLeft": "5px",
+            "cursor": "pointer",
+        }
+        default_style = {"marginLeft": "5px", "cursor": "pointer"}
 
         for sig in selected_signals:
 
             weight = 50
+            direction = None
+
             if config and sig in config["signals"]:
-                weight = config["signals"][sig]
+                sig_data = config["signals"][sig]
+                if isinstance(sig_data, dict):
+                    weight = sig_data.get("weight", 50)
+                    direction = sig_data.get("direction", None)
+                else:
+                    weight = sig_data
+
+            up_style = active_style if direction == "up" else default_style
+            down_style = active_style if direction == "down" else default_style
 
             sliders.append(
                 html.Div(
                     [
-                        html.Label(f"{sig} Weight"),
-                        dcc.Slider(
-                            id={"type": "weight-slider", "index": sig},
-                            min=0,
-                            max=100,
-                            step=5,
-                            value=weight,
+                        # Allowing word-wrap to prevent overlap
+                        html.Label(
+                            f"{sig}",
+                            style={
+                                "width": "200px",
+                                "minWidth": "200px",
+                                "fontWeight": "bold",
+                                "wordWrap": "break-word",
+                                "paddingRight": "10px",
+                            },
                         ),
-                        html.Br(),
-                    ]
+                        html.Div(
+                            dcc.Slider(
+                                id={"type": "weight-slider", "index": sig},
+                                min=0,
+                                max=100,
+                                step=5,
+                                value=weight,
+                            ),
+                            style={"flexGrow": 1, "paddingRight": "10px"},
+                        ),
+                        html.Button(
+                            "↑",
+                            id={"type": "btn-up", "index": sig},
+                            style=up_style,
+                            title="Positive Deviation Risk",
+                        ),
+                        html.Button(
+                            "↓",
+                            id={"type": "btn-down", "index": sig},
+                            style=down_style,
+                            title="Negative Deviation Risk",
+                        ),
+                        dcc.Store(
+                            id={"type": "dir-store", "index": sig}, data=direction
+                        ),
+                    ],
+                    style={
+                        "display": "flex",
+                        "alignItems": "center",
+                        "marginBottom": "15px",
+                    },
                 )
             )
 
         return sliders
+
+    # TOGGLE DIRECTION BUTTONS STATE
+    @app.callback(
+        Output({"type": "btn-up", "index": MATCH}, "style"),
+        Output({"type": "btn-down", "index": MATCH}, "style"),
+        Output({"type": "dir-store", "index": MATCH}, "data"),
+        Input({"type": "btn-up", "index": MATCH}, "n_clicks"),
+        Input({"type": "btn-down", "index": MATCH}, "n_clicks"),
+        State({"type": "dir-store", "index": MATCH}, "data"),
+        prevent_initial_call=True,
+    )
+    def toggle_direction(up_clicks, down_clicks, current_dir):
+        ctx = dash.callback_context
+        if not ctx.triggered:
+            raise dash.exceptions.PreventUpdate
+
+        button_id = json.loads(ctx.triggered[0]["prop_id"].split(".")[0])
+        btn_type = button_id["type"]
+
+        if btn_type == "btn-up":
+            new_dir = "up" if current_dir != "up" else None
+        else:
+            new_dir = "down" if current_dir != "down" else None
+
+        active_style = {
+            "backgroundColor": "#a8d5e2",
+            "fontWeight": "bold",
+            "marginLeft": "5px",
+            "cursor": "pointer",
+        }
+        default_style = {"marginLeft": "5px", "cursor": "pointer"}
+
+        up_style = active_style if new_dir == "up" else default_style
+        down_style = active_style if new_dir == "down" else default_style
+
+        return up_style, down_style, new_dir
 
     # GRAPH
     @app.callback(
@@ -193,10 +362,24 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
         Input("rider-dropdown", "value"),
         Input("signal-dropdown", "value"),
         Input("risk-threshold-slider", "value"),
+        Input("date-picker-range", "start_date"),
+        Input("date-picker-range", "end_date"),
         Input({"type": "weight-slider", "index": dash.ALL}, "value"),
+        Input({"type": "dir-store", "index": dash.ALL}, "data"),
         State({"type": "weight-slider", "index": dash.ALL}, "id"),
+        State({"type": "dir-store", "index": dash.ALL}, "id"),
     )
-    def update_graph(rider, selected_signals, risk_threshold, weights, weight_ids):
+    def update_graph(
+        rider,
+        selected_signals,
+        risk_threshold,
+        start_date,
+        end_date,
+        weights,
+        dir_data,
+        weight_ids,
+        dir_ids,
+    ):
 
         fig = go.Figure()
 
@@ -252,6 +435,7 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
 
         # RISK LOGIC
         weight_dict = {w["index"]: val / 100 for w, val in zip(weight_ids, weights)}
+        dir_dict = {d["index"]: val for d, val in zip(dir_ids, dir_data)}
 
         for sig in selected_signals:
             baseline = rider_df[sig].rolling(window=window, min_periods=10).mean()
@@ -259,16 +443,39 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
 
             rider_df[f"{sig}_dev"] = (rider_df[sig] - baseline) / std.replace(0, np.nan)
 
-        weighted_sum = 0
+        weighted_sum_abs = 0
+        weighted_sum_dir = 0
         total_weight = 0
 
         for sig in selected_signals:
             w = weight_dict.get(sig, 0)
-            weighted_sum += rider_df[f"{sig}_dev"].abs() * w
+            direction = dir_dict.get(sig, None)
+
+            dev = rider_df[f"{sig}_dev"]
+
+            # Original Logic: Absolute deviations
+            weighted_sum_abs += dev.abs() * w
+
+            # New Logic: Direction-Aware deviations
+            if direction == "up":
+                dir_contrib = dev.clip(lower=0)
+            elif direction == "down":
+                dir_contrib = (-dev).clip(lower=0)
+            else:
+                dir_contrib = dev.abs()
+
+            weighted_sum_dir += dir_contrib * w
             total_weight += w
 
-        rider_df["daily_risk"] = weighted_sum / total_weight
+        if total_weight > 0:
+            rider_df["daily_risk"] = weighted_sum_abs / total_weight
+            rider_df["dir_risk"] = weighted_sum_dir / total_weight
+        else:
+            rider_df["daily_risk"] = 0
+            rider_df["dir_risk"] = 0
+
         rider_df["high_risk"] = rider_df["daily_risk"] > risk_threshold
+        rider_df["high_dir_risk"] = rider_df["dir_risk"] > risk_threshold
 
         for sig in selected_signals:
             fig.add_trace(
@@ -281,6 +488,7 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
                 )
             )
 
+        # Absolute Daily Risk Line (Black Dashed)
         fig.add_trace(
             go.Scatter(
                 x=rider_df["date"],
@@ -291,24 +499,51 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
             )
         )
 
-        high = rider_df[rider_df["high_risk"]]
+        # Direction-Aware Risk Line (Red Dashed)
+        fig.add_trace(
+            go.Scatter(
+                x=rider_df["date"],
+                y=rider_df["dir_risk"],
+                mode="lines",
+                name="Direction-Aware Risk",
+                line=dict(color="red", dash="dash", width=3),
+            )
+        )
 
+        # High Risk Markers
+        high = rider_df[rider_df["high_risk"]]
         fig.add_trace(
             go.Scatter(
                 x=high["date"],
                 y=high["daily_risk"],
                 mode="markers",
-                marker=dict(color="red", size=10),
+                marker=dict(color="black", size=10),
                 name="High Risk",
             )
         )
 
-        fig.update_xaxes(
-            range=[
-                rider_df["date"].min() - pd.Timedelta(days=5),
-                rider_df["date"].max() + pd.Timedelta(days=5),
-            ]
+        # High Direction-Aware Risk Markers
+        high_dir = rider_df[rider_df["high_dir_risk"]]
+        fig.add_trace(
+            go.Scatter(
+                x=high_dir["date"],
+                y=high_dir["dir_risk"],
+                mode="markers",
+                marker=dict(color="red", size=10),
+                name="High Dir-Aware Risk",
+            )
         )
+
+        # Date filtering constraints
+        if start_date and end_date:
+            fig.update_xaxes(range=[start_date, end_date])
+        else:
+            fig.update_xaxes(
+                range=[
+                    rider_df["date"].min() - pd.Timedelta(days=5),
+                    rider_df["date"].max() + pd.Timedelta(days=5),
+                ]
+            )
 
         fig.update_layout(
             title=rider,
@@ -342,24 +577,57 @@ def interactive_rider_dashboard_normalized(df, window=60, default_risk_threshold
     @app.callback(
         Output("save-confirmation", "children"),
         Input("save-button", "n_clicks"),
+        State("config-label-input", "value"),
         State("rider-dropdown", "value"),
         State("risk-threshold-slider", "value"),
         State({"type": "weight-slider", "index": dash.ALL}, "value"),
         State({"type": "weight-slider", "index": dash.ALL}, "id"),
+        State({"type": "dir-store", "index": dash.ALL}, "data"),
         prevent_initial_call=True,
     )
-    def save_parameters(n_clicks, rider, threshold, weights, weight_ids):
+    def save_parameters(
+        n_clicks, config_label, rider, threshold, weights, weight_ids, dir_data
+    ):
 
         signals_dict = {}
 
-        for w, val in zip(weight_ids, weights):
-            signals_dict[w["index"]] = val
+        for w, val, d_val in zip(weight_ids, weights, dir_data):
+            signals_dict[w["index"]] = {"weight": val, "direction": d_val}
 
-        config = {"rider": rider, "risk_threshold": threshold, "signals": signals_dict}
+        # Extract email and coach info from the dataframe
+        rider_df = df[df["rider_name"] == rider]
+        rider_email = (
+            str(rider_df["rider_email"].iloc[0])
+            if not rider_df.empty and pd.notna(rider_df["rider_email"].iloc[0])
+            else ""
+        )
+        coach = (
+            str(rider_df["coach"].iloc[0])
+            if not rider_df.empty and pd.notna(rider_df["coach"].iloc[0])
+            else ""
+        )
+        coach_email = (
+            str(rider_df["coach_email"].iloc[0])
+            if not rider_df.empty and pd.notna(rider_df["coach_email"].iloc[0])
+            else ""
+        )
+
+        # Default label if none provided
+        final_label = config_label if config_label else f"Config {n_clicks}"
+
+        config = {
+            "label": final_label,
+            "rider": rider,
+            "rider_email": rider_email,
+            "coach": coach,
+            "coach_email": coach_email,
+            "risk_threshold": threshold,
+            "signals": signals_dict,
+        }
 
         save_config(config)
 
-        return "Parameters saved."
+        return f"Parameters saved under label: '{final_label}'."
 
     app.run(debug=True, port=8050)
 

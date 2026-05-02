@@ -1,4 +1,5 @@
 athlete_parameters.json
 __pycache__
 merged_data.csv
-sensitive_data.py
+config.py
+.vscode
