@@ -53,15 +53,11 @@ def interactive_rider_dashboard_normalized(
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
 
-    illness_cols = ILLNESS_COLS
-
-    cols_to_check = [c for c in df.columns if c not in illness_cols]
-    df = df.dropna(subset=cols_to_check).reset_index(drop=True)
-
-    df[illness_cols] = df[illness_cols].fillna(0)
+    # Fill NaNs for illness data so severity is 0 if nothing is reported
+    df[ILLNESS_COLS] = df[ILLNESS_COLS].fillna(0)
 
     # Scale illness
-    df[illness_cols] = df[illness_cols] / 5
+    df[ILLNESS_COLS] = df[ILLNESS_COLS] / 5
 
     signals = SIGNALS
     riders = sorted(df["rider_name"].unique())
@@ -403,7 +399,7 @@ def interactive_rider_dashboard_normalized(
         )
 
         # ILLNESS LINE + MARKERS (ALWAYS SHOWN)
-        rider_df["avg_illness"] = rider_df[illness_cols].mean(axis=1)
+        rider_df["avg_illness"] = rider_df[ILLNESS_COLS].mean(axis=1)
 
         fig.add_trace(
             go.Scatter(
@@ -413,6 +409,7 @@ def interactive_rider_dashboard_normalized(
                 name="Avg Illness Severity",
                 line=dict(color="purple", width=3),
                 line_shape="spline",
+                connectgaps=True,
             )
         )
 
@@ -437,9 +434,17 @@ def interactive_rider_dashboard_normalized(
         weight_dict = {w["index"]: val / 100 for w, val in zip(weight_ids, weights)}
         dir_dict = {d["index"]: val for d, val in zip(dir_ids, dir_data)}
 
+        # We convert the integer window (e.g., 60) to a string like '60D' (60 Days)
+        # and tell pandas to calculate the window based on the "date" column
+        time_window = f"{window}D"
+
         for sig in selected_signals:
-            baseline = rider_df[sig].rolling(window=window, min_periods=10).mean()
-            std = rider_df[sig].rolling(window=window, min_periods=10).std()
+            baseline = rider_df.rolling(window=time_window, on="date", min_periods=10)[
+                sig
+            ].mean()
+            std = rider_df.rolling(window=time_window, on="date", min_periods=10)[
+                sig
+            ].std()
 
             rider_df[f"{sig}_dev"] = (rider_df[sig] - baseline) / std.replace(0, np.nan)
 
@@ -471,8 +476,8 @@ def interactive_rider_dashboard_normalized(
             rider_df["daily_risk"] = weighted_sum_abs / total_weight
             rider_df["dir_risk"] = weighted_sum_dir / total_weight
         else:
-            rider_df["daily_risk"] = 0
-            rider_df["dir_risk"] = 0
+            rider_df["daily_risk"] = np.nan
+            rider_df["dir_risk"] = np.nan
 
         rider_df["high_risk"] = rider_df["daily_risk"] > risk_threshold
         rider_df["high_dir_risk"] = rider_df["dir_risk"] > risk_threshold
@@ -485,6 +490,7 @@ def interactive_rider_dashboard_normalized(
                     mode="lines",
                     name=sig,
                     line_shape="spline",
+                    connectgaps=True,
                 )
             )
 
@@ -496,6 +502,8 @@ def interactive_rider_dashboard_normalized(
                 mode="lines",
                 name="Daily Risk",
                 line=dict(color="black", dash="dash", width=3),
+                line_shape="spline",
+                connectgaps=True,
             )
         )
 
@@ -507,6 +515,8 @@ def interactive_rider_dashboard_normalized(
                 mode="lines",
                 name="Direction-Aware Risk",
                 line=dict(color="red", dash="dash", width=3),
+                line_shape="spline",
+                connectgaps=True,
             )
         )
 
@@ -634,14 +644,9 @@ def interactive_rider_dashboard_normalized(
 
 if __name__ == "__main__":
 
-    columns = COLUMNS
-
     data_file = os.path.join("merged_data.csv")
     df = pd.read_csv(data_file)
-
-    df = df[columns]
-
-    mapping = MAPPING
-    df["trainRaceToday"] = df["trainRaceToday"].map(mapping).fillna(0).astype(int)
+    df = df[COLUMNS]
+    df["trainRaceToday"] = df["trainRaceToday"].map(MAPPING).fillna(0).astype(int)
 
     interactive_rider_dashboard_normalized(df)
