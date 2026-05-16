@@ -394,7 +394,7 @@ def interactive_rider_dashboard_normalized(
                 y=[0] * len(train_days),
                 mode="markers",
                 marker=dict(symbol="triangle-up", size=12, color="blue"),
-                name="Train/Race",
+                name="Train/Race Stopped Due To Illness",
             )
         )
 
@@ -406,7 +406,7 @@ def interactive_rider_dashboard_normalized(
                 x=rider_df["date"],
                 y=rider_df["avg_illness"],
                 mode="lines",
-                name="Avg Illness Severity",
+                name="Avg Symptom Severity",
                 line=dict(color="purple", width=3),
                 line_shape="spline",
                 connectgaps=True,
@@ -421,7 +421,7 @@ def interactive_rider_dashboard_normalized(
                 y=illness_days["avg_illness"],
                 mode="markers",
                 marker=dict(symbol="circle", size=9, color="orange"),
-                name="Illness Present",
+                name="Reported Symptoms",
             )
         )
 
@@ -500,7 +500,7 @@ def interactive_rider_dashboard_normalized(
                 x=rider_df["date"],
                 y=rider_df["daily_risk"],
                 mode="lines",
-                name="Daily Risk",
+                name="Absolute Risk",
                 line=dict(color="black", dash="dash", width=3),
                 line_shape="spline",
                 connectgaps=True,
@@ -528,7 +528,7 @@ def interactive_rider_dashboard_normalized(
                 y=high["daily_risk"],
                 mode="markers",
                 marker=dict(color="black", size=10),
-                name="High Risk",
+                name="High Absolute Risk",
             )
         )
 
@@ -540,7 +540,7 @@ def interactive_rider_dashboard_normalized(
                 y=high_dir["dir_risk"],
                 mode="markers",
                 marker=dict(color="red", size=10),
-                name="High Dir-Aware Risk",
+                name="High Direction-Aware Risk",
             )
         )
 
