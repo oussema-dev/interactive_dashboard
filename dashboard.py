@@ -16,27 +16,27 @@ from config import (
 )
 
 
-def load_last_rider_config(rider):
-
+def get_rider_configs(rider):
     if not os.path.exists(CONFIG_FILE):
-        return None
+        return []
 
     with open(CONFIG_FILE, "r") as f:
-        configs = json.load(f)
+        try:
+            configs = json.load(f)
+        except json.JSONDecodeError:
+            return []
 
-    last = None
-    for c in configs:
-        if c["rider"] == rider:
-            last = c
-
-    return last
+    # Return all configurations that match the given rider
+    return [c for c in configs if c.get("rider") == rider]
 
 
 def save_config(new_config):
-
     if os.path.exists(CONFIG_FILE):
         with open(CONFIG_FILE, "r") as f:
-            configs = json.load(f)
+            try:
+                configs = json.load(f)
+            except json.JSONDecodeError:
+                configs = []
     else:
         configs = []
 
@@ -49,7 +49,6 @@ def save_config(new_config):
 def interactive_rider_dashboard_normalized(
     df, window=WINDOW, default_risk_threshold=DEFAULT_RISK_THRESHOLD
 ):
-
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
 
@@ -66,6 +65,7 @@ def interactive_rider_dashboard_normalized(
 
     app.layout = html.Div(
         [
+            dcc.Store(id="all-configs-store"),
             dcc.Store(id="rider-config-store"),
             html.Div(
                 [
@@ -79,6 +79,19 @@ def interactive_rider_dashboard_normalized(
                                 options=[{"label": r, "value": r} for r in riders],
                                 value=None,
                                 clearable=False,
+                            ),
+                            # CONFIG LABEL SELECTOR CONTAINER
+                            html.Div(
+                                [
+                                    html.Br(),
+                                    html.Label("Select Config Label"),
+                                    dcc.Dropdown(
+                                        id="config-label-dropdown",
+                                        clearable=False,
+                                    ),
+                                ],
+                                id="config-label-container",
+                                style={"display": "none"}, # Hidden by default
                             ),
                             html.Br(),
                             # DATE RANGE SELECTOR CONTAINER
@@ -179,14 +192,47 @@ def interactive_rider_dashboard_normalized(
         ]
     )
 
-    # LOAD CONFIG
+    # LOAD ALL CONFIGS FOR RIDER & MANAGE LABEL DROPDOWN
     @app.callback(
-        Output("rider-config-store", "data"), Input("rider-dropdown", "value")
+        Output("all-configs-store", "data"),
+        Output("config-label-dropdown", "options"),
+        Output("config-label-dropdown", "value"),
+        Output("config-label-container", "style"),
+        Input("rider-dropdown", "value")
     )
-    def load_config(rider):
-        if rider is None:
+    def handle_rider_selection(rider):
+        if not rider:
+            return [], [], None, {"display": "none"}
+        
+        configs = get_rider_configs(rider)
+        
+        if len(configs) == 0:
+            # No configs saved for this rider
+            return configs, [], None, {"display": "none"}
+        elif len(configs) == 1:
+            # One config found: automatically select it and hide the dropdown menu
+            options = [{"label": configs[0]["label"], "value": configs[0]["label"]}]
+            return configs, options, configs[0]["label"], {"display": "none"}
+        else:
+            # Multiple configs found: populate options, wait for user selection
+            options = [{"label": c["label"], "value": c["label"]} for c in configs]
+            return configs, options, None, {"display": "block"}
+
+    # SET ACTIVE CONFIG BASED ON LABEL SELECTION
+    @app.callback(
+        Output("rider-config-store", "data"),
+        Input("config-label-dropdown", "value"),
+        State("all-configs-store", "data")
+    )
+    def update_active_config(selected_label, all_configs):
+        if not selected_label or not all_configs:
             return None
-        return load_last_rider_config(rider)
+        
+        for c in all_configs:
+            if c.get("label") == selected_label:
+                return c
+                
+        return None
 
     # RESET SAVE UI
     @app.callback(
@@ -220,7 +266,7 @@ def interactive_rider_dashboard_normalized(
 
         return min_date, max_date, {"display": "block"}
 
-    # APPLY CONFIG
+    # APPLY CONFIG TO UI
     @app.callback(
         Output("signal-dropdown", "value"),
         Output("risk-threshold-slider", "value"),
@@ -229,6 +275,7 @@ def interactive_rider_dashboard_normalized(
     )
     def apply_config(config):
         if config is None:
+            # If empty (e.g. they changed riders and haven't selected a label yet), revert to empty state
             return [], default_risk_threshold
 
         return list(config["signals"].keys()), config["risk_threshold"]

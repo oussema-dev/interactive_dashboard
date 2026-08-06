@@ -9,8 +9,8 @@ This interactive dashboard transforms physiological and subjective athlete data 
 
 ## Dashboard Capabilities
 
-- **Athlete Selection**  
-  Automatically loads the latest configuration per athlete.
+- **Athlete/Config Selection**  
+  Select the athlete and and the desired config to be applied.
 
 - **Date Range Selection**  
   Select the date range of interest to plot.
